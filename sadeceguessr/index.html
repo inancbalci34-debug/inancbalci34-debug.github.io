@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SadeceGuessr</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0d1b16;--panel:#13261f;--ink:#f2f7f4;--mute:#9fb8ad;--acc:#ffcc00;--red:#e4002b;--grn:#1fbf75}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#menu{position:fixed;inset:0;overflow:auto;background:radial-gradient(1200px 600px at 80% -10%,#1f4a3a 0,transparent 60%),var(--bg)}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 18px 60px}
+.logo{font-weight:900;font-size:clamp(38px,7vw,64px);line-height:1;letter-spacing:-1px}
+.logo b{color:var(--acc)}
+.sub{color:var(--mute);margin:8px 0 26px;font-size:17px}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:26px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px}
+.mode{background:var(--panel);color:var(--ink);text-align:left;padding:16px;border:2px solid transparent;min-height:110px;display:flex;flex-direction:column;gap:4px}
+.mode .t{font-weight:800;font-size:20px;line-height:1.1}
+.mode .d{color:var(--mute);font-size:14px}
+.mode .r{margin-top:auto;font-size:13px;color:var(--acc)}
+.mode[aria-pressed=true]{border-color:var(--acc);background:#1c3a2e}
+.rules{display:flex;flex-wrap:wrap;gap:10px}
+.rule{background:var(--panel);color:var(--ink);padding:12px 16px;min-height:44px;border:2px solid transparent}
+.rule[aria-pressed=true]{border-color:var(--acc);background:#1c3a2e}
+.go{margin-top:28px;background:var(--acc);color:#1a1400;font-weight:900;font-size:22px;padding:16px 40px;min-height:56px}
+.note{color:var(--mute);font-size:13px;margin-top:14px}
+</style>
+<section id="menu">
+ <div class="wrap">
+  <div class="logo">Sadece<b>Guessr</b></div>
+  <div class="sub">Sokağa düşersin, nerede olduğunu tahmin edersin. Ama sadece seçtiğin yerde.</div>
+  <h2>Nerede oynayacaksın?</h2>
+  <div class="grid" id="modes"></div>
+  <h2>Ekstra "sadece" kuralı (istersen)</h2>
+  <div class="rules" id="rules"></div>
+  <button class="go" id="start">Başla →</button>
+  <div class="note">5 tur, her tur en fazla 5000 puan. Görüntü gelmezse "Başka yer" tuşuyla puan kaybetmeden geçebilirsin.</div>
+ </div>
+</section>
+
+<style>
+#game{position:fixed;inset:0}
+#pano{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+#mask{position:absolute;left:0;top:0;width:min(330px,70vw);height:86px;background:linear-gradient(90deg,#000 70%,transparent);pointer-events:auto}
+#block{position:absolute;inset:0}
+#hud{position:absolute;top:10px;right:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.chip{background:rgba(13,27,22,.88);padding:8px 14px;border-radius:12px;font-weight:600;font-size:15px}
+.chip b{color:var(--acc)}
+#timer.low{background:var(--red)}
+#gbox{position:absolute;right:14px;bottom:14px;width:min(340px,60vw);height:230px;border-radius:14px;overflow:hidden;box-shadow:0 8px 30px #0008;transition:width .2s,height .2s;display:flex;flex-direction:column;background:#ddd}
+#gbox.big{width:min(720px,94vw);height:min(480px,70vh)}
+#gmap{flex:1}
+#gbtns{display:flex}
+#gbtns button{flex:1;min-height:46px;border-radius:0;font-weight:800}
+#guess{background:#3a3a3a;color:#999}
+#guess.on{background:var(--grn);color:#fff}
+#grow{flex:0 0 52px!important;background:var(--panel);color:var(--ink)}
+#tools{position:absolute;left:10px;bottom:14px;display:flex;flex-direction:column;gap:8px}
+#tools button{background:rgba(13,27,22,.88);color:var(--ink);padding:10px 14px;min-height:44px;font-size:14px;font-weight:600}
+.gray #pano{filter:grayscale(1) contrast(1.1)}
+.blur #pano{filter:blur(6px)}
+@media(max-width:600px){#gbox{width:calc(100vw - 28px);height:190px}#gbox.big{height:60vh}#tools{bottom:220px}}
+</style>
+<section id="game" class="hide">
+ <iframe id="pano" allowfullscreen referrerpolicy="no-referrer-when-downgrade" title="Sokak görüntüsü"></iframe>
+ <div id="mask" title="Adres gizli"></div>
+ <div id="block" class="hide"></div>
+ <div id="hud">
+  <div class="chip" id="cmode"></div>
+  <div class="chip">Tur <b id="cround">1/5</b></div>
+  <div class="chip">Puan <b id="cscore">0</b></div>
+  <div class="chip hide" id="timer">10</div>
+ </div>
+ <div id="tools">
+  <button id="reload">↺ Başlangıca dön</button>
+  <button id="skip">⤼ Başka yer</button>
+  <button id="quit">✕ Menü</button>
+ </div>
+ <div id="gbox">
+  <div id="gmap"></div>
+  <div id="gbtns"><button id="grow" aria-label="Haritayı büyüt">⤢</button><button id="guess">Haritaya iğne koy</button></div>
+ </div>
+</section>
+
+<style>
+#res{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)}
+#rmap{flex:1}
+#rbar{padding:16px 18px 20px;background:var(--panel);text-align:center}
+#rbig{font-size:clamp(28px,5vw,42px);font-weight:900;line-height:1.1}
+#rbig b{color:var(--acc)}
+#rtxt{color:var(--mute);margin:6px 0 10px}
+.barw{height:12px;background:#0a1511;border-radius:9px;overflow:hidden;max-width:520px;margin:0 auto 14px}
+.barw i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--grn));width:0;transition:width .8s}
+#next{background:var(--acc);color:#1a1400;font-weight:900;font-size:19px;padding:13px 34px;min-height:50px}
+#rlist{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 0 12px}
+#rlist span{background:#0a1511;padding:4px 10px;border-radius:8px;font-size:14px}
+</style>
+<section id="res" class="hide">
+ <div id="rmap"></div>
+ <div id="rbar">
+  <div id="rbig"></div>
+  <div id="rtxt"></div>
+  <div class="barw"><i id="rfill"></i></div>
+  <div id="rlist"></div>
+  <button id="next">Sonraki tur →</button>
+ </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+// ---------- KONUMLAR ----------
+const P = s => s.trim().split(/\n/).map(l=>{const [n,a,b]=l.split('|');return {n:n.trim(),lat:+a,lng:+b}});
+const TR = P(`
+Ankara, Kızılay|39.9208|32.8541
+İzmir, Konak|38.4189|27.1287
+Bursa, Heykel|40.1838|29.0670
+Antalya|36.8858|30.7036
+Konya|37.8716|32.5010
+Trabzon|41.0050|39.7300
+Erzurum|39.9055|41.2700
+Diyarbakır|37.9137|40.2180
+Gaziantep|37.0640|37.3790
+Samsun|41.2867|36.3313
+Eskişehir|39.7767|30.5206
+Kayseri|38.7225|35.4875
+Van|38.5012|43.3729
+Edirne|41.6771|26.5550
+Tekirdağ|40.9780|27.5110
+Şarköy|40.6130|27.1100
+Çanakkale|40.1500|26.4080
+Bodrum|37.0352|27.4305
+Fethiye|36.6214|29.1164
+Rize|41.0250|40.5170
+Sivas|39.7500|37.0170
+Malatya|38.3550|38.3095
+Mardin|37.3130|40.7350
+Şanlıurfa|37.1590|38.7920
+Adana|36.9910|35.3290
+Mersin|36.8000|34.6330
+Denizli|37.7765|29.0864
+Aydın|37.8450|27.8400
+Manisa|38.6140|27.4290
+Balıkesir|39.6480|27.8830
+Kastamonu|41.3780|33.7760
+Sinop|42.0250|35.1530
+Afyonkarahisar|38.7570|30.5400
+Isparta|37.7640|30.5530
+Ürgüp|38.6310|34.9120
+Kars|40.6050|43.0950
+Antakya|36.2025|36.1600
+Zonguldak|41.4560|31.7880
+Bolu|40.7350|31.6060
+Amasya|40.6510|35.8340`);
+const IST = P(`
+Taksim|41.0369|28.9850
+Kadıköy|40.9905|29.0250
+Beşiktaş|41.0425|29.0070
+Üsküdar|41.0260|29.0150
+Eminönü|41.0170|28.9700
+Bakırköy|40.9800|28.8720
+Sarıyer|41.1680|29.0560
+Bebek|41.0770|29.0430
+Fatih|41.0190|28.9400
+Acıbadem|41.0030|29.0450
+Ataşehir|40.9920|29.1240
+Bağcılar|41.0390|28.8560
+Beylikdüzü|40.9900|28.6400
+Kartal|40.8890|29.1880
+Pendik|40.8770|29.2350
+Şile|41.1760|29.6110
+Eyüpsultan|41.0470|28.9340
+Ortaköy|41.0475|29.0260
+Moda|40.9830|29.0250
+Nişantaşı|41.0510|28.9940
+Levent|41.0820|29.0110
+Bostancı|40.9530|29.0950
+Esenyurt|41.0340|28.6800
+Beykoz|41.1320|29.0960
+Balat|41.0300|28.9480`);
+const EU = P(`
+Paris|48.8566|2.3522
+Londra|51.5074|-0.1278
+Berlin|52.5200|13.4050
+Madrid|40.4168|-3.7038
+Roma|41.9009|12.4833
+Amsterdam|52.3731|4.8926
+Prag|50.0870|14.4210
+Viyana|48.2082|16.3738
+Lizbon|38.7139|-9.1394
+Atina|37.9755|23.7348
+Varşova|52.2297|21.0122
+Budapeşte|47.4979|19.0402
+Stockholm|59.3326|18.0649
+Oslo|59.9127|10.7461
+Helsinki|60.1699|24.9384
+Kopenhag|55.6761|12.5683
+Dublin|53.3498|-6.2603
+Brüksel|50.8467|4.3525
+Bükreş|44.4268|26.1025
+Sofya|42.6977|23.3219
+Zagreb|45.8150|15.9819
+Krakov|50.0614|19.9372
+Barselona|41.3874|2.1686
+Münih|48.1374|11.5755
+Milano|45.4642|9.1900
+Edinburgh|55.9533|-3.1883
+Reykjavik|64.1466|-21.9426
+Tallinn|59.4370|24.7536
+Riga|56.9496|24.1052
+Vilnius|54.6872|25.2797
+Ljubljana|46.0569|14.5058
+Bratislava|48.1486|17.1077
+Porto|41.1496|-8.6110
+Sevilla|37.3891|-5.9845
+Lyon|45.7640|4.8357
+Hamburg|53.5511|9.9937
+Napoli|40.8518|14.2681
+Selanik|40.6401|22.9444`);
+const JP = P(`
+Tokyo, Shibuya|35.6595|139.7005
+Tokyo, Shinjuku|35.6909|139.7003
+Osaka, Namba|34.6660|135.5010
+Kyoto|35.0036|135.7681
+Sapporo|43.0618|141.3545
+Fukuoka|33.5902|130.4017
+Nagoya|35.1709|136.8815
+Hiroşima|34.3955|132.4596
+Sendai|38.2600|140.8820
+Kobe|34.6913|135.1830
+Nara|34.6851|135.8048
+Kanazawa|36.5613|136.6562
+Naha (Okinava)|26.2124|127.6792
+Yokohama|35.4437|139.6380
+Nagasaki|32.7503|129.8779
+Hakodate|41.7687|140.7288
+Matsuyama|33.8392|132.7657
+Kagoşima|31.5966|130.5571
+Takayama|36.1461|137.2522`);
+const US = P(`
+New York|40.7580|-73.9855
+Los Angeles|34.0522|-118.2437
+Chicago|41.8781|-87.6298
+Houston|29.7604|-95.3698
+Phoenix|33.4484|-112.0740
+Seattle|47.6062|-122.3321
+San Francisco|37.7749|-122.4194
+Miami|25.7743|-80.1937
+Denver|39.7392|-104.9903
+Boston|42.3601|-71.0589
+Atlanta|33.7490|-84.3880
+Las Vegas|36.1147|-115.1728
+New Orleans|29.9511|-90.0715
+Nashville|36.1627|-86.7816
+Salt Lake City|40.7608|-111.8910
+Portland|45.5152|-122.6784
+Dallas|32.7767|-96.7970
+Minneapolis|44.9778|-93.2650
+Anchorage|61.2181|-149.9003
+Honolulu|21.3069|-157.8583
+Detroit|42.3314|-83.0458
+Philadelphia|39.9526|-75.1652
+Washington|38.9030|-77.0300`);
+const CAP = P(`
+Ankara|39.9208|32.8541
+Tokyo|35.6909|139.7003
+Buenos Aires|-34.6037|-58.3816
+Santiago|-33.4489|-70.6693
+Meksiko|19.4326|-99.1332
+Bogota|4.5981|-74.0758
+Lima|-12.0464|-77.0428
+Nairobi|-1.2864|36.8172
+Pretoria|-25.7479|28.2293
+Bangkok|13.7563|100.5018
+Cakarta|-6.1754|106.8272
+Canberra|-35.2809|149.1300
+Wellington|-41.2865|174.7762
+Ottawa|45.4215|-75.6972
+Seul|37.5665|126.9780
+Taipei|25.0330|121.5654
+Kuala Lumpur|3.1478|101.6953
+Manila|14.5995|120.9842
+Moskova|55.7558|37.6173
+Kiev|50.4501|30.5234
+Tiflis|41.6938|44.8015
+Ulanbator|47.9184|106.9177
+Montevideo|-34.9011|-56.1645
+Brasilia|-15.7939|-47.8828
+Paris|48.8566|2.3522
+Madrid|40.4168|-3.7038
+Varşova|52.2297|21.0122
+Washington|38.9030|-77.0300`);
+const SAHIL = P(`
+Kaş|36.2018|29.6377
+Kalkan|36.2650|29.4140
+Ayvalık|39.3170|26.6930
+Çeşme|38.3230|26.3050
+Alaçatı|38.2820|26.3750
+Marmaris|36.8550|28.2740
+Datça|36.7380|27.6860
+Side|36.7670|31.3900
+Alanya|36.5440|31.9990
+Amasra|41.7460|32.3870
+Kuşadası|37.8600|27.2590
+Foça|38.6700|26.7560
+Bozcaada|39.8350|26.0700
+Sinop|42.0250|35.1530
+Şile|41.1760|29.6110
+Akçakoca|41.0870|31.1170
+Kemer|36.6000|30.5600
+Didim|37.3750|27.2680
+Erdek|40.3990|27.7930
+Ünye|41.1310|37.2870`);
+
+const MODES = [
+ {id:'tr',t:'Sadece Türkiye',d:'81 ilin bir köşesine düşersin.',L:TR,max:1600,c:[39,35],z:5},
+ {id:'ist',t:'Sadece İstanbul',d:'Semti bil. 1 km bile fark eder.',L:IST,max:60,c:[41.03,29.0],z:10},
+ {id:'sahil',t:'Sadece Sahil',d:'Türkiye kıyı kasabaları.',L:SAHIL,max:1600,c:[39,32],z:5},
+ {id:'eu',t:'Sadece Avrupa',d:'Avrupa şehirlerinin sokakları.',L:EU,max:4000,c:[50,12],z:3},
+ {id:'jp',t:'Sadece Japonya',d:'Tokyo\'dan Okinava\'ya.',L:JP,max:2500,c:[36,137],z:4},
+ {id:'us',t:'Sadece ABD',d:'Alaska ve Hawaii dahil.',L:US,max:5000,c:[39,-98],z:3},
+ {id:'cap',t:'Sadece Başkentler',d:'Dünyanın dört bir yanından başkentler.',L:CAP,max:20000,c:[20,10],z:2},
+ {id:'mix',t:'Her Yer (karışık)',d:'Hepsi bir arada.',L:null,max:20000,c:[20,10],z:2}
+];
+MODES[7].L = [...TR,...IST,...EU,...JP,...US,...CAP,...SAHIL];
+
+const RULES = [
+ {id:'free',t:'Kural yok'},
+ {id:'nmpz',t:'Sadece Bakmak (dokunamazsın)'},
+ {id:'t10',t:'Sadece 10 Saniye'},
+ {id:'gray',t:'Sadece Siyah-Beyaz'},
+ {id:'blur',t:'Sadece Bulanık'}
+];
+
+// ---------- DURUM ----------
+const $ = i => document.getElementById(i);
+let best = {}; try{best = JSON.parse(localStorage.getItem('sg_best')||'{}')}catch(e){}
+let st = {mode:'tr',rule:'free',round:0,score:0,locs:[],guess:null,hist:[]};
+const mode = () => MODES.find(m=>m.id===st.mode);
+
+function drawMenu(){
+ $('modes').innerHTML = MODES.map(m=>`<button class="mode" data-m="${m.id}" aria-pressed="${m.id===st.mode}"><span class="t">${m.t}</span><span class="d">${m.d}</span><span class="r">${best[m.id]?'Rekor: '+best[m.id].toLocaleString('tr-TR'):'Henüz rekor yok'}</span></button>`).join('');
+ $('rules').innerHTML = RULES.map(r=>`<button class="rule" data-r="${r.id}" aria-pressed="${r.id===st.rule}">${r.t}</button>`).join('');
+}
+$('modes').onclick = e=>{const b=e.target.closest('[data-m]');if(b){st.mode=b.dataset.m;drawMenu()}};
+$('rules').onclick = e=>{const b=e.target.closest('[data-r]');if(b){st.rule=b.dataset.r;drawMenu()}};
+
+// ---------- HARİTALAR ----------
+const TILE = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+const ATTR = '© OpenStreetMap, © CARTO';
+const gmap = L.map('gmap',{worldCopyJump:true,zoomControl:false}).setView([39,35],5);
+L.tileLayer(TILE,{attribution:ATTR,subdomains:'abcd'}).addTo(gmap);
+const rmap = L.map('rmap',{worldCopyJump:true}).setView([39,35],5);
+L.tileLayer(TILE,{attribution:ATTR,subdomains:'abcd'}).addTo(rmap);
+const pin = c => L.divIcon({className:'',html:`<div style="width:22px;height:22px;border-radius:50%;background:${c};border:3px solid #fff;box-shadow:0 2px 6px #0007"></div>`,iconSize:[22,22],iconAnchor:[11,11]});
+let gMarker=null, rLayer=L.layerGroup().addTo(rmap);
+gmap.on('click',e=>{
+ if(st.locked)return;
+ st.guess=e.latlng;
+ if(gMarker)gMarker.setLatLng(e.latlng);else gMarker=L.marker(e.latlng,{icon:pin('#e4002b')}).addTo(gmap);
+ $('guess').classList.add('on');$('guess').textContent='TAHMİN ET';
+});
+
+// ---------- OYUN ----------
+const shuffle = a => {a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const dist = (a,b)=>{const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const fmt = km => km<1?Math.round(km*1000)+' m':km<10?km.toFixed(1)+' km':Math.round(km).toLocaleString('tr-TR')+' km';
+let pool=[], timerId=null;
+
+function start(){
+ const m=mode();
+ pool=shuffle(m.L); st.round=0; st.score=0; st.hist=[];
+ document.body.classList.toggle('gray',st.rule==='gray');
+ document.body.classList.toggle('blur',st.rule==='blur');
+ $('block').classList.toggle('hide',st.rule!=='nmpz');
+ $('reload').classList.toggle('hide',st.rule==='nmpz');
+ $('cmode').textContent=m.t;
+ $('menu').classList.add('hide');
+ nextRound();
+}
+function svUrl(l){
+ // küçük rastgele kayma: aynı şehir her seferinde aynı köşe olmasın
+ const j = st.mode==='ist'?0.002:0.004;
+ l.lat2 = l.lat + (Math.random()-.5)*j; l.lng2 = l.lng + (Math.random()-.5)*j;
+ l.h = Math.random()*360|0;
+ return `https://maps.google.com/maps?layer=c&cbll=${l.lat2.toFixed(6)},${l.lng2.toFixed(6)}&cbp=11,${l.h},0,0,0&output=svembed`;
+}
+function loadLoc(){
+ const l = pool.shift() || shuffle(mode().L)[0];
+ st.cur=l; $('pano').src=svUrl(l);
+}
+function nextRound(){
+ st.round++; st.guess=null; st.locked=false;
+ if(gMarker){gMarker.remove();gMarker=null}
+ $('guess').classList.remove('on');$('guess').textContent='Haritaya iğne koy';
+ $('cround').textContent=st.round+'/5'; $('cscore').textContent=st.score.toLocaleString('tr-TR');
+ $('res').classList.add('hide'); $('game').classList.remove('hide');
+ const m=mode(); gmap.invalidateSize(); gmap.setView(m.c,m.z);
+ loadLoc();
+ clearInterval(timerId); $('timer').classList.add('hide');
+ if(st.rule==='t10'){
+  let t=10; $('timer').textContent=t; $('timer').classList.remove('hide','low');
+  timerId=setInterval(()=>{t--; $('timer').textContent=t; if(t<=3)$('timer').classList.add('low'); if(t<=0){clearInterval(timerId); doGuess(true)}},1000);
+ }
+}
+function doGuess(force){
+ if(!st.guess && !force) return;
+ clearInterval(timerId); st.locked=true;
+ const m=mode(), real={lat:st.cur.lat2,lng:st.cur.lng2};
+ let km=null, pts=0;
+ if(st.guess){ km=dist(st.guess,real); pts=Math.round(5000*Math.exp(-10*km/m.max)); if(km<0.05)pts=5000; }
+ st.score+=pts; st.hist.push(pts);
+ showResult(real,km,pts);
+}
+function showResult(real,km,pts){
+ $('game').classList.add('hide'); $('res').classList.remove('hide');
+ rmap.invalidateSize(); rLayer.clearLayers();
+ L.marker(real,{icon:pin('#1fbf75')}).addTo(rLayer).bindTooltip(st.cur.n,{permanent:true,direction:'top',offset:[0,-12]});
+ if(st.guess){
+  L.marker(st.guess,{icon:pin('#e4002b')}).addTo(rLayer);
+  L.polyline([st.guess,real],{color:'#1a1a1a',dashArray:'6 8',weight:3}).addTo(rLayer);
+  rmap.fitBounds(L.latLngBounds([st.guess,real]).pad(.35),{maxZoom:15});
+ } else rmap.setView(real,8);
+ const last = st.round>=5;
+ $('rbig').innerHTML = `<b>${pts.toLocaleString('tr-TR')}</b> puan`;
+ $('rtxt').textContent = (km===null?'Süre bitti, tahmin yok!':`Tahminin ${fmt(km)} uzakta.`) + ` Burası: ${st.cur.n}.` + (last?` Toplam: ${st.score.toLocaleString('tr-TR')} / 25.000`:'');
+ $('rfill').style.width='0'; requestAnimationFrame(()=>requestAnimationFrame(()=>$('rfill').style.width=(last?st.score/250:pts/50)+'%'));
+ $('rlist').innerHTML = last ? st.hist.map((p,i)=>`<span>Tur ${i+1}: ${p.toLocaleString('tr-TR')}</span>`).join('') : '';
+ if(last){
+  if(!best[st.mode]||st.score>best[st.mode]){best[st.mode]=st.score;try{localStorage.setItem('sg_best',JSON.stringify(best))}catch(e){} $('rlist').innerHTML+=`<span style="background:var(--acc);color:#1a1400;font-weight:800">YENİ REKOR!</span>`}
+  $('next').textContent='Menüye dön';
+ } else $('next').textContent='Sonraki tur →';
+}
+$('start').onclick=start;
+$('guess').onclick=()=>doGuess(false);
+$('grow').onclick=()=>{$('gbox').classList.toggle('big');setTimeout(()=>gmap.invalidateSize(),250)};
+$('skip').onclick=()=>{loadLoc()};
+$('reload').onclick=()=>{const s=$('pano').src;$('pano').src='about:blank';setTimeout(()=>$('pano').src=s,50)};
+$('quit').onclick=()=>{clearInterval(timerId);$('game').classList.add('hide');$('menu').classList.remove('hide');$('pano').src='about:blank';drawMenu()};
+$('next').onclick=()=>{ if(st.round>=5){$('res').classList.add('hide');$('menu').classList.remove('hide');drawMenu()} else nextRound() };
+addEventListener('keydown',e=>{ if(e.key===' '&&!$('game').classList.contains('hide')&&st.guess){e.preventDefault();doGuess(false)} });
+drawMenu();
+}
+</script>
+</body>
+</html>
