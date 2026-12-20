@@ -359,12 +359,12 @@ $('modes').onclick = e=>{const b=e.target.closest('[data-m]');if(b){st.mode=b.da
 $('rules').onclick = e=>{const b=e.target.closest('[data-r]');if(b){st.rule=b.dataset.r;drawMenu()}};
 
 // ---------- HARİTALAR ----------
-const TILE = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const ATTR = '© OpenStreetMap, © CARTO';
+const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTR = '© OpenStreetMap';
 const gmap = L.map('gmap',{worldCopyJump:true,zoomControl:false}).setView([39,35],5);
-L.tileLayer(TILE,{attribution:ATTR,subdomains:'abcd'}).addTo(gmap);
+L.tileLayer(TILE,{attribution:ATTR,maxZoom:19}).addTo(gmap);
 const rmap = L.map('rmap',{worldCopyJump:true}).setView([39,35],5);
-L.tileLayer(TILE,{attribution:ATTR,subdomains:'abcd'}).addTo(rmap);
+L.tileLayer(TILE,{attribution:ATTR,maxZoom:19}).addTo(rmap);
 const pin = c => L.divIcon({className:'',html:`<div style="width:22px;height:22px;border-radius:50%;background:${c};border:3px solid #fff;box-shadow:0 2px 6px #0007"></div>`,iconSize:[22,22],iconAnchor:[11,11]});
 let gMarker=null, rLayer=L.layerGroup().addTo(rmap);
 gmap.on('click',e=>{
